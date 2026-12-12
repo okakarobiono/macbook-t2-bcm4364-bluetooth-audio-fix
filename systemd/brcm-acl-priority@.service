@@ -1,0 +1,8 @@
+[Unit]
+Description=Set Broadcom ACL Priority for %i
+After=bluetooth.service
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/sleep 1
+ExecStart=/usr/local/bin/brcm-acl-priority %i

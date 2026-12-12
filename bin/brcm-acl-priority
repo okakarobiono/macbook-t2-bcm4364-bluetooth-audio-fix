@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Set Broadcom HCI_BRCM_SET_ACL_PRIORITY (0xFC57) high priority on an ACL link."""
+import socket
+import struct
+import sys
+
+HCI_COMMAND_PKT = 0x01
+HCI_EVENT_PKT = 0x04
+EVT_CMD_COMPLETE = 0x0E
+EVT_CMD_STATUS = 0x0F
+SOL_HCI = 0
+HCI_FILTER = 2
+OPCODE = (0x3F << 10) | 0x0057  # 0xFC57
+
+
+def make_hci_filter(ptype_mask: int, event_mask: int, opcode: int = 0) -> bytes:
+    return struct.pack('<IIIH2x', ptype_mask, event_mask & 0xFFFFFFFF, (event_mask >> 32) & 0xFFFFFFFF, opcode)
+
+
+def parse_handle(arg: str) -> int:
+    if ':' in arg:
+        return int(arg.split(':', 1)[1], 0)
+    return int(arg, 0)
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        return 1
+
+    try:
+        handle = parse_handle(sys.argv[1])
+    except ValueError:
+        return 1
+
+    params = struct.pack('<HB', handle, 0x01)
+    pkt = struct.pack('<BHB', HCI_COMMAND_PKT, OPCODE, len(params)) + params
+
+    sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI)
+    sock.settimeout(1.5)
+    try:
+        sock.bind((0,))  # hci0
+        event_mask = (1 << EVT_CMD_COMPLETE) | (1 << EVT_CMD_STATUS)
+        sock.setsockopt(SOL_HCI, HCI_FILTER, make_hci_filter(1 << HCI_EVENT_PKT, event_mask, OPCODE))
+        sock.send(pkt)
+
+        while True:
+            data = sock.recv(256)
+            if len(data) < 3 or data[0] != HCI_EVENT_PKT:
+                continue
+            evt, plen = data[1], data[2]
+            payload = data[3:3 + plen]
+            if evt == EVT_CMD_COMPLETE and len(payload) >= 4:
+                _, r_opcode, status = struct.unpack('<BHB', payload[:4])
+                if r_opcode == OPCODE:
+                    return 0 if status == 0 else 2
+            elif evt == EVT_CMD_STATUS and len(payload) >= 4:
+                status, _, r_opcode = struct.unpack('<BBH', payload[:4])
+                if r_opcode == OPCODE:
+                    return 0 if status == 0 else 2
+    except OSError:
+        return 1
+    finally:
+        sock.close()
+
+
+if __name__ == '__main__':
+    sys.exit(main())

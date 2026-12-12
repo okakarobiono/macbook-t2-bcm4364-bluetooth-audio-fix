@@ -1,0 +1,1 @@
+ACTION=="add", SUBSYSTEM=="bluetooth", ENV{DEVTYPE}=="link", KERNEL=="hci0:*", TAG+="systemd", ENV{SYSTEMD_WANTS}="brcm-acl-priority@%k.service"
